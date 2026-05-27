@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Polymarket ROI Overlay",
+  "version": "0.1.0",
+  "description": "Shows payout ROI and optional ROI/day on Polymarket buy buttons.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://polymarket.com/*", "https://www.polymarket.com/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Polymarket ROI"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://polymarket.com/*", "https://www.polymarket.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

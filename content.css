@@ -1,0 +1,71 @@
+.pm-roi-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+.pm-roi-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin-top: 3px;
+  font-size: 18px;
+  line-height: 1.15;
+  font-weight: 500;
+  opacity: 0.85;
+  text-align: center;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+}
+
+.pm-roi-caption-main,
+.pm-roi-caption-sub {
+  display: block;
+  white-space: nowrap;
+}
+
+.pm-roi-caption-sub {
+  font-size: 16px;
+  font-weight: 400;
+  opacity: 0.9;
+}
+
+.pm-roi-caption.pm-roi-yes {
+  color: #059669;
+}
+
+.pm-roi-caption.pm-roi-no {
+  color: #dc2626;
+}
+
+.pm-portfolio-to-win-cell {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+}
+
+.pm-portfolio-roi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 500;
+  color: #059669;
+  font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+}
+
+.pm-portfolio-roi-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.pm-portfolio-roi-line:nth-child(3),
+.pm-portfolio-roi-line:nth-child(4) {
+  font-weight: 400;
+  opacity: 0.85;
+}

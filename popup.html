@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Polymarket ROI</title>
+    <style>
+      body {
+        font-family: ui-sans-serif, system-ui, sans-serif;
+        margin: 0;
+        padding: 14px 16px;
+        min-width: 240px;
+        color: #111;
+      }
+      h1 {
+        font-size: 14px;
+        margin: 0 0 12px;
+      }
+      label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      p {
+        margin: 10px 0 0;
+        font-size: 11px;
+        color: #666;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Polymarket ROI Overlay</h1>
+    <label>
+      <input type="checkbox" id="showRoiPerDay" />
+      Show ROI / day until settlement
+    </label>
+    <p>
+      ROI = net winnings ÷ cost. Example: buy at 70¢, win $1 → 30¢ profit on 70¢
+      cost = 43% ROI.
+    </p>
+    <script src="popup.js"></script>
+  </body>
+</html>
