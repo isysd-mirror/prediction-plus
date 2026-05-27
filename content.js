@@ -42,9 +42,12 @@
   );
   const SLUG_DATE_RE =
     /(?:^|-)(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)-(\d{1,2})-(\d{4})(?:-|$)/i;
+  const EVENT_SLUG_RE = /\/event\/([^/?#]+)/i;
+  const EVENT_NOTES_PREFIX = "pmEventNotes:";
 
   let showRoiPerDay = true;
   let debounceTimer = null;
+  let notesSaveTimer = null;
 
   chrome.storage.sync.get({ showRoiPerDay: true }, (items) => {
     showRoiPerDay = items.showRoiPerDay;
@@ -97,6 +100,109 @@
       scanPortfolioPositions();
     }
     scanMarketBuyButtons();
+    scanEventNotes();
+  }
+
+  function getEventSlug() {
+    const match = window.location.pathname.match(EVENT_SLUG_RE);
+    return match ? match[1] : null;
+  }
+
+  function eventNotesStorageKey(slug) {
+    return EVENT_NOTES_PREFIX + slug;
+  }
+
+  function findEventNotesInsertBefore() {
+    const tablist = document.querySelector(
+      '[role="tablist"][aria-label="Market information"]'
+    );
+    if (!tablist) return null;
+
+    let el = tablist;
+    while (el && el !== document.body) {
+      if (
+        el.classList?.contains("fresnel-container") &&
+        el.classList?.contains("fresnel-greaterThanOrEqual-lg")
+      ) {
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function scanEventNotes() {
+    const slug = getEventSlug();
+    if (!slug) {
+      document.querySelector(".pm-event-notes")?.remove();
+      return;
+    }
+
+    const insertBefore = findEventNotesInsertBefore();
+    if (!insertBefore?.parentElement) return;
+
+    let block = document.querySelector(".pm-event-notes");
+    if (block && block.dataset.pmEventSlug !== slug) {
+      block.remove();
+      block = null;
+    }
+
+    if (!block) {
+      block = buildEventNotesBlock(slug);
+      insertBefore.parentElement.insertBefore(block, insertBefore);
+      loadEventNotes(slug, block);
+      return;
+    }
+
+    if (block.nextElementSibling !== insertBefore) {
+      insertBefore.parentElement.insertBefore(block, insertBefore);
+    }
+  }
+
+  function buildEventNotesBlock(slug) {
+    const block = document.createElement("section");
+    block.className = "pm-event-notes";
+    block.dataset.pmEventSlug = slug;
+
+    const heading = document.createElement("h2");
+    heading.className = "pm-event-notes-heading";
+    heading.textContent = "Private notes";
+
+    const hint = document.createElement("p");
+    hint.className = "pm-event-notes-hint";
+    hint.textContent = "Saved locally in your browser. Only you can see these.";
+
+    const textarea = document.createElement("textarea");
+    textarea.className = "pm-event-notes-input";
+    textarea.placeholder = "Add notes for this event…";
+    textarea.rows = 4;
+    textarea.spellcheck = true;
+
+    textarea.addEventListener("input", () => {
+      scheduleEventNotesSave(slug, textarea.value);
+    });
+
+    block.appendChild(heading);
+    block.appendChild(hint);
+    block.appendChild(textarea);
+    return block;
+  }
+
+  function loadEventNotes(slug, block) {
+    const textarea = block.querySelector(".pm-event-notes-input");
+    if (!textarea) return;
+
+    chrome.storage.local.get({ [eventNotesStorageKey(slug)]: "" }, (items) => {
+      if (block.dataset.pmEventSlug !== slug) return;
+      textarea.value = items[eventNotesStorageKey(slug)] || "";
+    });
+  }
+
+  function scheduleEventNotesSave(slug, value) {
+    if (notesSaveTimer) clearTimeout(notesSaveTimer);
+    notesSaveTimer = setTimeout(() => {
+      chrome.storage.local.set({ [eventNotesStorageKey(slug)]: value });
+    }, 400);
   }
 
   function isPortfolioPage() {
