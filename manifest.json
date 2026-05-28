@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Polymarket ROI Overlay",
-  "version": "0.2.0",
-  "description": "ROI overlays on Polymarket markets and portfolio, plus private event notes.",
+  "version": "0.2.1",
+  "description": "ROI overlays on Polymarket markets and portfolio, plus private notes and a decision probability table on event pages.",
   "permissions": ["storage"],
   "host_permissions": ["https://polymarket.com/*", "https://www.polymarket.com/*"],
   "action": {

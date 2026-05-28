@@ -44,10 +44,12 @@
     /(?:^|-)(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)-(\d{1,2})-(\d{4})(?:-|$)/i;
   const EVENT_SLUG_RE = /\/event\/([^/?#]+)/i;
   const EVENT_NOTES_PREFIX = "pmEventNotes:";
+  const EVENT_FACTORS_PREFIX = "pmEventFactors:";
 
   let showRoiPerDay = true;
   let debounceTimer = null;
   let notesSaveTimer = null;
+  let factorsSaveTimer = null;
 
   chrome.storage.sync.get({ showRoiPerDay: true }, (items) => {
     showRoiPerDay = items.showRoiPerDay;
@@ -106,7 +108,7 @@
     }
     scanMarketBuyButtons();
     scanEventHeaderRoi();
-    scanEventNotes();
+    scanEventUserSections();
   }
 
   function getEventSlug() {
@@ -137,32 +139,101 @@
     return null;
   }
 
-  function scanEventNotes() {
+  function eventFactorsStorageKey(slug) {
+    return EVENT_FACTORS_PREFIX + slug;
+  }
+
+  function isInsideExtensionUI(node) {
+    if (!node) return false;
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return !!el?.closest?.(
+      ".pm-event-notes, .pm-event-factors, .pm-roi-caption, .pm-roi-stack, .pm-portfolio-roi, .pm-event-header-roi"
+    );
+  }
+
+  function shouldScanForMutation(mutations) {
+    for (const mutation of mutations) {
+      const nodes = [mutation.target];
+      if (mutation.type === "childList") {
+        nodes.push(...mutation.addedNodes, ...mutation.removedNodes);
+      }
+      for (const node of nodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.TEXT_NODE) {
+          continue;
+        }
+        if (!isInsideExtensionUI(node)) return true;
+      }
+    }
+    return false;
+  }
+
+  function needsUserSectionPlacement(notesBlock, factorsBlock, insertBefore) {
+    if (!insertBefore?.parentElement) return false;
+    const parent = insertBefore.parentElement;
+
+    if (!notesBlock.isConnected || !factorsBlock.isConnected) return true;
+    if (notesBlock.parentElement !== parent || factorsBlock.parentElement !== parent) {
+      return true;
+    }
+
+    const notesBeforeFactors =
+      notesBlock.compareDocumentPosition(factorsBlock) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const factorsBeforeInsert =
+      factorsBlock.compareDocumentPosition(insertBefore) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+    return !notesBeforeFactors || !factorsBeforeInsert;
+  }
+
+  function ensureUserSectionOrder(parent, insertBefore, notesBlock, factorsBlock) {
+    if (!needsUserSectionPlacement(notesBlock, factorsBlock, insertBefore)) return;
+
+    const active = document.activeElement;
+    const userIsEditing =
+      active &&
+      notesBlock.isConnected &&
+      factorsBlock.isConnected &&
+      (notesBlock.contains(active) || factorsBlock.contains(active));
+    if (userIsEditing) return;
+
+    parent.insertBefore(factorsBlock, insertBefore);
+    parent.insertBefore(notesBlock, factorsBlock);
+  }
+
+  function scanEventUserSections() {
     const slug = getEventSlug();
     if (!slug) {
       document.querySelector(".pm-event-notes")?.remove();
+      document.querySelector(".pm-event-factors")?.remove();
       return;
     }
 
     const insertBefore = findEventNotesInsertBefore();
     if (!insertBefore?.parentElement) return;
+    const parent = insertBefore.parentElement;
 
-    let block = document.querySelector(".pm-event-notes");
-    if (block && block.dataset.pmEventSlug !== slug) {
-      block.remove();
-      block = null;
+    let notesBlock = document.querySelector(".pm-event-notes");
+    if (notesBlock && notesBlock.dataset.pmEventSlug !== slug) {
+      notesBlock.remove();
+      notesBlock = null;
     }
 
-    if (!block) {
-      block = buildEventNotesBlock(slug);
-      insertBefore.parentElement.insertBefore(block, insertBefore);
-      loadEventNotes(slug, block);
-      return;
+    let factorsBlock = document.querySelector(".pm-event-factors");
+    if (factorsBlock && factorsBlock.dataset.pmEventSlug !== slug) {
+      factorsBlock.remove();
+      factorsBlock = null;
     }
 
-    if (block.nextElementSibling !== insertBefore) {
-      insertBefore.parentElement.insertBefore(block, insertBefore);
+    if (!notesBlock) {
+      notesBlock = buildEventNotesBlock(slug);
+      loadEventNotes(slug, notesBlock);
     }
+
+    if (!factorsBlock) {
+      factorsBlock = buildEventFactorsBlock(slug);
+      loadEventFactors(slug, factorsBlock);
+    }
+
+    ensureUserSectionOrder(parent, insertBefore, notesBlock, factorsBlock);
   }
 
   function buildEventNotesBlock(slug) {
@@ -200,6 +271,7 @@
 
     chrome.storage.local.get({ [eventNotesStorageKey(slug)]: "" }, (items) => {
       if (block.dataset.pmEventSlug !== slug) return;
+      if (document.activeElement === textarea) return;
       textarea.value = items[eventNotesStorageKey(slug)] || "";
     });
   }
@@ -208,6 +280,320 @@
     if (notesSaveTimer) clearTimeout(notesSaveTimer);
     notesSaveTimer = setTimeout(() => {
       chrome.storage.local.set({ [eventNotesStorageKey(slug)]: value });
+    }, 400);
+  }
+
+  function defaultFactorRow() {
+    return { factor: "", outcome: "No", probability: 50 };
+  }
+
+  function parseFactorProbability(value) {
+    const text = normalizeText(String(value)).replace(/%$/, "");
+    if (!text) return null;
+    const num = parseFloat(text);
+    if (!Number.isFinite(num)) return null;
+    if (num > 0 && num <= 1) return num * 100;
+    if (num < 0 || num > 100) return null;
+    return num;
+  }
+
+  function computeFactorEstimates(rows) {
+    let yesRemaining = 100;
+    let noRemaining = 100;
+    let yesCount = 0;
+    let noCount = 0;
+    let validCount = 0;
+
+    for (const row of rows) {
+      const pct = parseFactorProbability(row.probability);
+      if (pct == null) continue;
+      validCount += 1;
+      const uncertaintyRate = (100 - pct) / 100;
+
+      if (row.outcome === "Yes") {
+        yesRemaining *= uncertaintyRate;
+        yesCount += 1;
+      } else {
+        noRemaining *= uncertaintyRate;
+        noCount += 1;
+      }
+    }
+
+    return {
+      yes: yesCount ? 100 - yesRemaining : null,
+      no: noCount ? 100 - noRemaining : null,
+      validCount,
+    };
+  }
+
+  function formatFactorEstimate(value) {
+    if (value == null || !Number.isFinite(value)) return "—";
+    if (value > 0 && value < 0.000005) return "<0.00001%";
+    let formatted = value.toFixed(5);
+    if (formatted.includes(".")) {
+      formatted = formatted.replace(/0+$/, "").replace(/\.$/, "");
+    }
+    return `${formatted}%`;
+  }
+
+  function buildEventFactorsBlock(slug) {
+    const block = document.createElement("section");
+    block.className = "pm-event-factors";
+    block.dataset.pmEventSlug = slug;
+
+    const heading = document.createElement("h2");
+    heading.className = "pm-event-factors-heading";
+    heading.textContent = "Decision & probability";
+
+    const hint = document.createElement("p");
+    hint.className = "pm-event-factors-hint";
+    hint.textContent =
+      "Add factors with an outcome and probability. Rows chain in series to estimate overall Yes/No probability. Saved locally in your browser.";
+
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "pm-event-factors-table-wrap";
+
+    const table = document.createElement("div");
+    table.className = "pm-event-factors-table";
+    table.setAttribute("role", "table");
+
+    const header = document.createElement("div");
+    header.className = "pm-event-factors-row pm-event-factors-header";
+    header.setAttribute("role", "row");
+    header.innerHTML =
+      '<div class="pm-event-factors-cell pm-event-factors-col-factor" role="columnheader">Factor</div>' +
+      '<div class="pm-event-factors-cell pm-event-factors-col-outcome" role="columnheader">Outcome</div>' +
+      '<div class="pm-event-factors-cell pm-event-factors-col-probability" role="columnheader">Probability</div>' +
+      '<div class="pm-event-factors-cell pm-event-factors-col-actions" role="columnheader"><span class="sr-only">Remove</span></div>';
+
+    const body = document.createElement("div");
+    body.className = "pm-event-factors-body";
+
+    table.appendChild(header);
+    table.appendChild(body);
+
+    const summary = document.createElement("div");
+    summary.className = "pm-event-factors-summary";
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "pm-event-factors-add";
+    addBtn.textContent = "Add factor";
+
+    const persist = () => {
+      const rows = collectFactorRows(block);
+      updateFactorSummary(block, rows);
+      scheduleEventFactorsSave(slug, rows);
+    };
+
+    addBtn.addEventListener("click", () => {
+      appendFactorRow(body, defaultFactorRow(), persist);
+      persist();
+    });
+
+    tableWrap.appendChild(table);
+    block.appendChild(heading);
+    block.appendChild(hint);
+    block.appendChild(tableWrap);
+    block.appendChild(summary);
+    block.appendChild(addBtn);
+
+    appendFactorRow(body, defaultFactorRow(), persist);
+    updateFactorSummary(block, [defaultFactorRow()]);
+    return block;
+  }
+
+  function buildOutcomeSelect(value) {
+    const select = document.createElement("select");
+    select.className = "pm-event-factors-outcome";
+    for (const outcome of ["Yes", "No"]) {
+      const option = document.createElement("option");
+      option.value = outcome;
+      option.textContent = outcome;
+      if (outcome === value) option.selected = true;
+      select.appendChild(option);
+    }
+    return select;
+  }
+
+  function appendFactorRow(body, data, onChange) {
+    const rowEl = document.createElement("div");
+    rowEl.className = "pm-event-factors-row";
+    rowEl.setAttribute("role", "row");
+
+    const factorInput = document.createElement("input");
+    factorInput.type = "text";
+    factorInput.className = "pm-event-factors-factor";
+    factorInput.placeholder = "e.g. Disagreement on core issue";
+    factorInput.value = data.factor || "";
+    factorInput.spellcheck = true;
+
+    const outcomeSelect = buildOutcomeSelect(data.outcome === "Yes" ? "Yes" : "No");
+
+    const probInput = document.createElement("input");
+    probInput.type = "text";
+    probInput.className = "pm-event-factors-probability";
+    probInput.inputMode = "decimal";
+    probInput.placeholder = "50%";
+    probInput.value =
+      data.probability == null || data.probability === ""
+        ? ""
+        : `${data.probability}%`;
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "pm-event-factors-remove";
+    removeBtn.setAttribute("aria-label", "Remove factor");
+    removeBtn.textContent = "×";
+
+    const factorCell = document.createElement("div");
+    factorCell.className = "pm-event-factors-cell pm-event-factors-col-factor";
+    factorCell.setAttribute("role", "cell");
+    factorCell.appendChild(factorInput);
+
+    const outcomeCell = document.createElement("div");
+    outcomeCell.className = "pm-event-factors-cell pm-event-factors-col-outcome";
+    outcomeCell.setAttribute("role", "cell");
+    outcomeCell.appendChild(outcomeSelect);
+
+    const probCell = document.createElement("div");
+    probCell.className = "pm-event-factors-cell pm-event-factors-col-probability";
+    probCell.setAttribute("role", "cell");
+    probCell.appendChild(probInput);
+
+    const actionsCell = document.createElement("div");
+    actionsCell.className = "pm-event-factors-cell pm-event-factors-col-actions";
+    actionsCell.setAttribute("role", "cell");
+    actionsCell.appendChild(removeBtn);
+
+    rowEl.appendChild(factorCell);
+    rowEl.appendChild(outcomeCell);
+    rowEl.appendChild(probCell);
+    rowEl.appendChild(actionsCell);
+    body.appendChild(rowEl);
+
+    const handleChange = () => onChange();
+    factorInput.addEventListener("input", handleChange);
+    outcomeSelect.addEventListener("change", handleChange);
+    probInput.addEventListener("input", handleChange);
+
+    removeBtn.addEventListener("click", () => {
+      const rows = body.querySelectorAll(".pm-event-factors-row");
+      if (rows.length <= 1) {
+        factorInput.value = "";
+        outcomeSelect.value = "No";
+        probInput.value = "50%";
+        onChange();
+        return;
+      }
+      rowEl.remove();
+      onChange();
+    });
+  }
+
+  function collectFactorRows(block) {
+    const rows = [];
+    for (const rowEl of block.querySelectorAll(".pm-event-factors-body .pm-event-factors-row")) {
+      const factor = rowEl.querySelector(".pm-event-factors-factor")?.value || "";
+      const outcome = rowEl.querySelector(".pm-event-factors-outcome")?.value === "Yes" ? "Yes" : "No";
+      const probRaw = rowEl.querySelector(".pm-event-factors-probability")?.value || "";
+      const probability = parseFactorProbability(probRaw);
+      rows.push({
+        factor,
+        outcome,
+        probability: probability == null ? probRaw : probability,
+      });
+    }
+    return rows;
+  }
+
+  function renderFactorRows(block, rows) {
+    const body = block.querySelector(".pm-event-factors-body");
+    if (!body) return;
+
+    const slug = block.dataset.pmEventSlug;
+    const persist = () => {
+      const currentRows = collectFactorRows(block);
+      updateFactorSummary(block, currentRows);
+      scheduleEventFactorsSave(slug, currentRows);
+    };
+
+    body.replaceChildren();
+    const list = rows.length ? rows : [defaultFactorRow()];
+    for (const row of list) {
+      appendFactorRow(body, row, persist);
+    }
+    updateFactorSummary(block, list);
+  }
+
+  function updateFactorSummary(block, rows) {
+    const summary = block.querySelector(".pm-event-factors-summary");
+    if (!summary) return;
+
+    const estimates = computeFactorEstimates(rows);
+    summary.replaceChildren();
+
+    if (!estimates.validCount) {
+      const empty = document.createElement("p");
+      empty.className = "pm-event-factors-summary-empty";
+      empty.textContent = "Enter probabilities to see an estimate.";
+      summary.appendChild(empty);
+      return;
+    }
+
+    const lines = [];
+    if (estimates.yes != null) {
+      lines.push({ label: "Estimated Yes", value: estimates.yes, className: "pm-event-factors-estimate-yes" });
+    }
+    if (estimates.no != null) {
+      lines.push({ label: "Estimated No", value: estimates.no, className: "pm-event-factors-estimate-no" });
+    }
+
+    for (const line of lines) {
+      const row = document.createElement("div");
+      row.className = "pm-event-factors-summary-line";
+
+      const label = document.createElement("span");
+      label.className = "pm-event-factors-summary-label";
+      label.textContent = line.label;
+
+      const value = document.createElement("span");
+      value.className = `pm-event-factors-summary-value ${line.className}`;
+      value.textContent = formatFactorEstimate(line.value);
+
+      row.appendChild(label);
+      row.appendChild(value);
+      summary.appendChild(row);
+    }
+
+    const detail = document.createElement("p");
+    detail.className = "pm-event-factors-summary-detail";
+    detail.textContent =
+      "Sequential chain per outcome: 100 − (100 × ∏(100 − p)%). Example: two 90% Yes rows → 100 − (100 × 10% × 10%) = 99%.";
+    summary.appendChild(detail);
+  }
+
+  function loadEventFactors(slug, block) {
+    chrome.storage.local.get({ [eventFactorsStorageKey(slug)]: null }, (items) => {
+      if (block.dataset.pmEventSlug !== slug) return;
+      if (block.contains(document.activeElement)) return;
+      const stored = items[eventFactorsStorageKey(slug)];
+      if (!Array.isArray(stored) || !stored.length) return;
+      renderFactorRows(block, stored);
+    });
+  }
+
+  function scheduleEventFactorsSave(slug, rows) {
+    if (factorsSaveTimer) clearTimeout(factorsSaveTimer);
+    factorsSaveTimer = setTimeout(() => {
+      const payload = rows.map((row) => ({
+        factor: row.factor || "",
+        outcome: row.outcome === "Yes" ? "Yes" : "No",
+        probability:
+          parseFactorProbability(row.probability) ??
+          (typeof row.probability === "number" ? row.probability : null),
+      }));
+      chrome.storage.local.set({ [eventFactorsStorageKey(slug)]: payload });
     }, 400);
   }
 
@@ -1020,7 +1406,9 @@
     return (value || "").replace(/\s+/g, " ").trim();
   }
 
-  const observer = new MutationObserver(() => scheduleScan());
+  const observer = new MutationObserver((mutations) => {
+    if (shouldScanForMutation(mutations)) scheduleScan();
+  });
   observer.observe(document.documentElement, {
     childList: true,
     subtree: true,

@@ -1,6 +1,6 @@
 # Polymarket ROI Browser Extension
 
-Chrome/Edge extension that overlays ROI metrics on Polymarket **market buy buttons**, **portfolio positions**, and **tabbed event page headers**, plus **private notes** on event pages.
+Chrome/Edge extension that overlays ROI metrics on Polymarket **market buy buttons**, **portfolio positions**, and **tabbed event page headers**, plus **private notes** and a **decision & probability table** on event pages.
 
 ## Features
 
@@ -40,6 +40,23 @@ On `/event/...` pages, a **Private notes** section appears between the markets b
 - Notes are saved **locally in your browser** (`chrome.storage.local`) — not synced
 - One note per event slug; auto-saves as you type (400ms debounce)
 - Stays correctly positioned when Polymarket re-renders the page
+
+### Decision & probability (event pages)
+
+Below **Private notes**, an interactive **Decision & probability** table helps you model an event as a chain of factors:
+
+| Column | Example | Meaning |
+|--------|---------|---------|
+| Factor | `Disagreement on core issue` | Free-text description of a hurdle or driver |
+| Outcome | `Yes` / `No` | Which side this factor supports if it resolves that way |
+| Probability | `90%` | Your estimate that this factor resolves as stated |
+
+- **Add factor** / **×** to add or remove rows
+- **Estimated Yes** and **Estimated No** chain rows in series per outcome:
+  - Start at 100%, multiply remaining uncertainty by `(100 − p)%` for each row
+  - Final estimate = `100 − remaining` (e.g. two 90% Yes rows → **99%**, not 81%)
+- Estimates show **up to 5 decimal places** when needed for very unlikely outcomes
+- Saved **locally per event slug** (`chrome.storage.local`, 400ms debounce)
 
 ### Portfolio page (`/portfolio`, Positions tab)
 
@@ -88,8 +105,8 @@ This setting applies to **market buy buttons** and **tabbed event page headers**
 ## Files
 
 - `manifest.json` — extension manifest (MV3)
-- `content.js` — scrapes prices/dates, injects ROI overlays and private notes
-- `content.css` — overlay and notes styling
+- `content.js` — scrapes prices/dates, injects ROI overlays, private notes, and decision table
+- `content.css` — overlay, notes, and decision table styling
 - `popup.html` / `popup.js` — settings UI
 
 ## License
