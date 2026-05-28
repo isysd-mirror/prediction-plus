@@ -1,6 +1,6 @@
 # Polymarket ROI Browser Extension
 
-Chrome/Edge extension that overlays ROI metrics on Polymarket **market buy buttons** and **portfolio positions**.
+Chrome/Edge extension that overlays ROI metrics on Polymarket **market buy buttons**, **portfolio positions**, and **tabbed event page headers**, plus **private notes** on event pages.
 
 ## Features
 
@@ -18,6 +18,28 @@ Below each **Buy Yes** / **Buy No** button:
 - Color-coded by side (green for Yes, red for No)
 
 Example: buy at 70¢ → profit 30¢ on 70¢ cost → **42.9% ROI**
+
+### Tabbed event pages (date tabs)
+
+Some events list different settlement dates as **tabs** (e.g. May 31, Jun 15, Jun 30) instead of a single outcomes table. On these pages, ROI appears **inline in the chart header**, to the right of the main chance display (e.g. `34% ↓ 41%`):
+
+| Part | Example | Meaning |
+|------|---------|---------|
+| ROI | `194.1%` | ROI if the selected Yes/No side wins at current price |
+| ROI / day | `5.9%/day` | ROI ÷ days until settlement (optional; see Settings) |
+| Days left | `33d` | Time until settlement |
+
+- Price is read from the **trade widget** (Yes/No button); falls back to the header chance % on mobile
+- **Live updates** when you switch Yes/No or when prices change
+- Works with Polymarket’s animated `number-flow-react` price display
+
+### Private notes (event pages)
+
+On `/event/...` pages, a **Private notes** section appears between the markets block and **Rules**:
+
+- Notes are saved **locally in your browser** (`chrome.storage.local`) — not synced
+- One note per event slug; auto-saves as you type (400ms debounce)
+- Stays correctly positioned when Polymarket re-renders the page
 
 ### Portfolio page (`/portfolio`, Positions tab)
 
@@ -42,9 +64,10 @@ Date-only contracts end at **midnight UTC at the start of the day after** the li
 Dates are inferred from (in order):
 
 1. Nearby date label on the page (e.g. `May 31`, `May 31, 2026`) — used per button on multi-outcome pages
-2. Market slug in the URL (single-outcome pages only)
-3. Page **End Date** metadata
-4. Question/title text (`by May 31, 2026`)
+2. End date with year near the chart/volume row (tabbed event pages)
+3. Market slug in the URL (single-outcome pages only)
+4. Page **End Date** metadata
+5. Question/title text (`by May 31, 2026`)
 
 On portfolio rows, dates also come from the market link slug and row title.
 
@@ -54,18 +77,19 @@ On portfolio rows, dates also come from the market link slug and row title.
 2. Enable **Developer mode**
 3. Click **Load unpacked**
 4. Select this folder: `browser-extension/`
+5. After updating the extension, click **Reload** on `chrome://extensions` (a normal page refresh is not enough)
 
 ## Settings
 
 Click the extension icon to toggle **Show ROI / day until settlement** (on by default).
 
-This setting applies to **market buy buttons** only. Portfolio ROI / day is shown whenever a settlement date and current value are available.
+This setting applies to **market buy buttons** and **tabbed event page headers**. Portfolio ROI / day is shown whenever a settlement date and current value are available.
 
 ## Files
 
 - `manifest.json` — extension manifest (MV3)
-- `content.js` — scrapes prices/dates, injects ROI overlays
-- `content.css` — overlay styling
+- `content.js` — scrapes prices/dates, injects ROI overlays and private notes
+- `content.css` — overlay and notes styling
 - `popup.html` / `popup.js` — settings UI
 
 ## License

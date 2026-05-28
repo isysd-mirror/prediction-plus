@@ -92,7 +92,12 @@
     document.querySelectorAll("[data-pm-portfolio-watched]").forEach((el) => {
       el.removeAttribute("data-pm-portfolio-watched");
     });
+    document.querySelectorAll(".pm-event-header-roi").forEach((el) => el.remove());
+    document.querySelectorAll("[data-pm-event-header-roi-watched]").forEach((el) => {
+      el.removeAttribute("data-pm-event-header-roi-watched");
+    });
     delete document.body.dataset.pmPortfolioListWatched;
+    delete document.body.dataset.pmTradeWidgetWatched;
   }
 
   function scanPage() {
@@ -100,6 +105,7 @@
       scanPortfolioPositions();
     }
     scanMarketBuyButtons();
+    scanEventHeaderRoi();
     scanEventNotes();
   }
 
@@ -203,6 +209,212 @@
     notesSaveTimer = setTimeout(() => {
       chrome.storage.local.set({ [eventNotesStorageKey(slug)]: value });
     }, 400);
+  }
+
+  const SHORT_DATE_TAB_RE = new RegExp(
+    `^(${MONTH_PATTERN})\\s+\\d{1,2}$`,
+    "i"
+  );
+
+  function scanEventHeaderRoi() {
+    if (!getEventSlug()) {
+      document.querySelector(".pm-event-header-roi")?.remove();
+      return;
+    }
+
+    const chanceRow = findEventHeaderChanceRow();
+    if (!chanceRow) {
+      document.querySelector(".pm-event-header-roi")?.remove();
+      return;
+    }
+
+    const price = getTabbedEventTradePrice(chanceRow);
+    if (price == null) return;
+
+    const settlement = findTabbedEventEndDate();
+    ensureTradeWidgetWatcher();
+    watchEventHeaderRoi(chanceRow);
+
+    let block = chanceRow.querySelector(":scope > .pm-event-header-roi");
+    if (!block) {
+      block = document.createElement("span");
+      block.className = "pm-event-header-roi";
+      block.dataset.pmRoiProcessed = "1";
+      chanceRow.appendChild(block);
+    }
+
+    updateEventHeaderRoi(block, price, settlement);
+  }
+
+  function findEventHeaderChanceRow() {
+    const container = document.querySelector("#event-detail-container");
+    if (!container || !hasEventDateTabs(container)) return null;
+
+    for (const row of container.querySelectorAll("div.font-semibold.flex.items-center.gap-2")) {
+      if (row.querySelector("number-flow-react.text-text-brand")) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  function hasEventDateTabs(container) {
+    let dateTabCount = 0;
+    for (const link of container.querySelectorAll('a[href*="/event/"]')) {
+      const text = normalizeText(link.textContent);
+      if (!text || /^(past|more)$/i.test(text)) continue;
+      if (SHORT_DATE_TAB_RE.test(text)) dateTabCount += 1;
+    }
+    return dateTabCount >= 2;
+  }
+
+  function readNumberFlowReact(el) {
+    const sr = el?.shadowRoot;
+    if (!sr) return null;
+
+    const digits = sr.querySelectorAll(".digit");
+    let out = "";
+    for (const digit of digits) {
+      const visible = digit.querySelector(".digit__num:not([inert])");
+      if (visible) {
+        out += visible.textContent.trim();
+        continue;
+      }
+      const current = getComputedStyle(digit).getPropertyValue("--current").trim();
+      if (current) out += current;
+    }
+    return out || null;
+  }
+
+  function parseCentsFromTradeButton(btn) {
+    if (!btn) return null;
+
+    const text = normalizeText(btn.textContent);
+    let match = text.match(/(\d+(?:\.\d+)?)\s*¢/);
+    if (match) return parseFloat(match[1]);
+
+    match = text.match(/\b(?:yes|no)\s*(\d+(?:\.\d+)?)\s*¢?/i);
+    if (match) return parseFloat(match[1]);
+
+    const flow = readNumberFlowReact(btn.querySelector("number-flow-react"));
+    if (flow) return parseFloat(flow);
+
+    return null;
+  }
+
+  function findSelectedTradeButton() {
+    const selectors = [
+      '#trade-widget button.trading-button[data-selected="true"][data-color="green"]',
+      '#trade-widget button.trading-button[data-selected="true"]',
+      'button.trading-button[data-selected="true"][data-color="green"]',
+      'button.trading-button[role="radio"][aria-checked="true"]',
+      'button.trading-button[data-selected="true"]',
+    ];
+    for (const selector of selectors) {
+      const btn = document.querySelector(selector);
+      if (btn) return btn;
+    }
+    return null;
+  }
+
+  function getSelectedTradeWidgetPrice() {
+    const cents = parseCentsFromTradeButton(findSelectedTradeButton());
+    if (cents == null || !Number.isFinite(cents)) return null;
+    return cents / 100;
+  }
+
+  function getHeaderChancePercent(chanceRow) {
+    const nf = chanceRow.querySelector("number-flow-react.text-text-brand");
+    const flow = readNumberFlowReact(nf);
+    if (flow) {
+      const pct = parseFloat(flow);
+      if (Number.isFinite(pct) && pct > 0 && pct < 100) return pct / 100;
+    }
+
+    const match = normalizeText(nf?.textContent).match(/(\d+(?:\.\d+)?)/);
+    if (!match) return null;
+    const value = parseFloat(match[1]);
+    if (value <= 0 || value >= 100) return null;
+    return value / 100;
+  }
+
+  function getTabbedEventTradePrice(chanceRow) {
+    return getSelectedTradeWidgetPrice() ?? getHeaderChancePercent(chanceRow);
+  }
+
+  function findTabbedEventEndDate() {
+    const container = document.querySelector("#event-detail-container") || document.body;
+
+    for (const elem of container.querySelectorAll("span, time")) {
+      const text = normalizeText(elem.textContent);
+      if (!/\b\d{4}\b/.test(text)) continue;
+      const fromText = parseDateLabel(text);
+      if (fromText) return fromText;
+      if (elem.dateTime) {
+        const fromAttr = new Date(elem.dateTime);
+        if (!Number.isNaN(fromAttr.getTime())) return fromAttr;
+      }
+    }
+
+    return scrapeGlobalEndDate() || parseDateFromTitle();
+  }
+
+  function ensureTradeWidgetWatcher() {
+    if (document.body.dataset.pmTradeWidgetWatched === "1") return;
+
+    const roots = [
+      document.querySelector("#trade-widget"),
+      document.querySelector("#outcome-buttons"),
+      document.querySelector(".web-shell-bottom-nav"),
+    ].filter(Boolean);
+    if (!roots.length) return;
+
+    document.body.dataset.pmTradeWidgetWatched = "1";
+    const observer = new MutationObserver(() => scheduleScan());
+    for (const root of roots) {
+      observer.observe(root, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["data-selected", "aria-checked", "data-state"],
+      });
+    }
+  }
+
+  function watchEventHeaderRoi(chanceRow) {
+    if (chanceRow.dataset.pmEventHeaderRoiWatched === "1") return;
+    chanceRow.dataset.pmEventHeaderRoiWatched = "1";
+    const observer = new MutationObserver(() => scheduleScan());
+    observer.observe(chanceRow, { childList: true, subtree: true, characterData: true });
+  }
+
+  function updateEventHeaderRoi(block, price, settlement) {
+    const roiPct = calcRoiPercent(price);
+    let pct = block.querySelector(".pm-event-header-roi-pct");
+    if (!pct) {
+      pct = document.createElement("span");
+      pct.className = "pm-event-header-roi-pct";
+      block.appendChild(pct);
+    }
+    pct.textContent = formatPct(roiPct);
+
+    let dayLine = block.querySelector(".pm-event-header-roi-dayline");
+    if (showRoiPerDay && settlement) {
+      const days = daysUntilSettlement(settlement);
+      if (days > 0) {
+        if (!dayLine) {
+          dayLine = document.createElement("span");
+          dayLine.className = "pm-event-header-roi-dayline";
+          block.appendChild(dayLine);
+        }
+        dayLine.hidden = false;
+        dayLine.textContent = `${formatPct(roiPct / days)}/day · ${formatDays(days)}`;
+        return;
+      }
+    }
+
+    if (dayLine) dayLine.hidden = true;
   }
 
   function isPortfolioPage() {

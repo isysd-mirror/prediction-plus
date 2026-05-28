@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Polymarket ROI Overlay",
-  "version": "0.1.0",
-  "description": "Shows payout ROI and optional ROI/day on Polymarket buy buttons.",
+  "version": "0.2.0",
+  "description": "ROI overlays on Polymarket markets and portfolio, plus private event notes.",
   "permissions": ["storage"],
   "host_permissions": ["https://polymarket.com/*", "https://www.polymarket.com/*"],
   "action": {
