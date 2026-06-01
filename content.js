@@ -147,7 +147,7 @@
     if (!node) return false;
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     return !!el?.closest?.(
-      ".pm-event-notes, .pm-event-factors, .pm-roi-caption, .pm-roi-stack, .pm-portfolio-roi, .pm-event-header-roi"
+      ".pm-event-notes, .pm-event-factors, .pm-order-batch, .pm-roi-caption, .pm-roi-stack, .pm-portfolio-roi, .pm-event-header-roi"
     );
   }
 

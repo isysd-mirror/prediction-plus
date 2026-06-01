@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Polymarket ROI Overlay",
-  "version": "0.2.1",
-  "description": "ROI overlays on Polymarket markets and portfolio, plus private notes and a decision probability table on event pages.",
+  "version": "0.3.1",
+  "description": "ROI overlays, private notes, decision probability table, and limit order ladder with cost estimates on Polymarket.",
   "permissions": ["storage"],
   "host_permissions": ["https://polymarket.com/*", "https://www.polymarket.com/*"],
   "action": {
@@ -12,7 +12,7 @@
   "content_scripts": [
     {
       "matches": ["https://polymarket.com/*", "https://www.polymarket.com/*"],
-      "js": ["content.js"],
+      "js": ["content.js", "order-batch.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
     }

@@ -1,6 +1,6 @@
 # Polymarket ROI Browser Extension
 
-Chrome/Edge extension that overlays ROI metrics on Polymarket **market buy buttons**, **portfolio positions**, and **tabbed event page headers**, plus **private notes** and a **decision & probability table** on event pages.
+Chrome/Edge extension (v0.3.1) that overlays ROI metrics on Polymarket **market buy buttons**, **portfolio positions**, and **tabbed event page headers**, plus **private notes**, a **decision & probability table**, and an **order ladder helper** on event pages.
 
 ## Features
 
@@ -58,6 +58,34 @@ Below **Private notes**, an interactive **Decision & probability** table helps y
 - Estimates show **up to 5 decimal places** when needed for very unlikely outcomes
 - Saved **locally per event slug** (`chrome.storage.local`, 400ms debounce)
 
+### Order ladder (trade widget)
+
+When the Polymarket **trade panel** is visible, an **Order ladder** panel appears in the bottom-right corner. It fills in the Limit order form and submits a range of prices automatically.
+
+| Setting | Example | Meaning |
+|---------|---------|---------|
+| Action | Buy / Sell | Matches the Buy/Sell tab in the trade widget |
+| Side | Yes / No | Outcome button to select |
+| Price range | `1` to `50` ¢ | Limit prices to place, inclusive |
+| Step | `1` ¢ | Price increment between orders (default 1¢) |
+| Order size | `10` | Shares per order, or USD budget per order |
+| Unit | Shares / USD → shares | Shares entered directly; USD converted to nearest whole shares at each price (`round($ ÷ price)`) |
+| Delay | `500` ms | Pause between completed submissions |
+
+Before you click **Start ladder**, a live estimate shows:
+
+| Line | Example | Meaning |
+|------|---------|---------|
+| Total cost | `Est. total cost: $127.50 · 51 orders` | Sum of all limit-order costs (proceeds for sells) |
+| Shares & avg | `1,020 shares · 12.5¢ avg` | Total shares across the ladder and weighted average price |
+
+- Always fills the **Shares** field (no USD toggle on the Polymarket form)
+- Switches to **Limit** order type if needed
+- Waits for each submission to finish before placing the next order
+- **Start ladder** / **Stop** with a live status log
+- Settings are saved locally and restored on reload
+- **Use at your own risk** — double-check side, size, and price range before starting
+
 ### Portfolio page (`/portfolio`, Positions tab)
 
 Under the **TO WIN** column for each position (desktop layout):
@@ -106,7 +134,8 @@ This setting applies to **market buy buttons** and **tabbed event page headers**
 
 - `manifest.json` — extension manifest (MV3)
 - `content.js` — scrapes prices/dates, injects ROI overlays, private notes, and decision table
-- `content.css` — overlay, notes, and decision table styling
+- `order-batch.js` — order ladder panel and limit-order automation
+- `content.css` — overlay, notes, decision table, and order ladder styling
 - `popup.html` / `popup.js` — settings UI
 
 ## License
